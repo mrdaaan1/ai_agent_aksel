@@ -1,0 +1,8 @@
+{
+  "name": "ИИ-агент Version 4",
+  "description": "A comprehensive single-page startup builder platform where students work with an AI co-founder to turn ideas into reality.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ]
+}
