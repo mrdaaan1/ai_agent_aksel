@@ -23,17 +23,24 @@
 │   ├── VideoContentView.tsx   # Видеоконтент
 │   └── ...                    # Другие компоненты
 │
-└── services/
-    ├── openRouterService.ts   # Сервис для работы с LLM (OpenRouter)
-    └── supabaseService.ts     # Сервис для БД и авторизации (Supabase)
+├── services/
+│   ├── openRouterService.ts   # Сервис для работы с LLM (OpenRouter)
+│   ├── geminiService.ts       # Сервис для работы с Gemini напрямую
+│   └── supabaseService.ts     # Сервис для БД и авторизации (Supabase)
+│
+├── Dockerfile                 # Docker образ для продакшена
+├── docker-compose.yml         # Docker Compose конфигурация
+├── nginx.conf                 # Nginx конфигурация
+└── dokploy.yml                # Dokploy конфигурация
 ```
 
 ## Технологический стек
 
 - **Frontend**: React 19 + TypeScript + Vite
-- **LLM API**: OpenRouter (поддержка множества моделей)
+- **LLM API**: OpenRouter (поддержка множества моделей) + Google Gemini
 - **Backend/БД**: Supabase (PostgreSQL + Auth)
-- **Стилизация**: Tailwind CSS
+- **Container**: Docker + Nginx
+- **Deployment**: Dokploy
 
 ## Поддерживаемые LLM модели
 
@@ -135,6 +142,57 @@ npm run dev
 - Данные сохраняются только в localStorage
 - Синхронизация недоступна
 
+## Деплой с Docker
+
+### Требования
+- Docker
+- Docker Compose
+
+### Сборка и запуск
+
+```bash
+# Сборка образа
+docker build -t ai-agent-v4 .
+
+# Запуск контейнера
+docker run -d -p 3000:80 \
+  -e VITE_OPENROUTER_API_KEY=your_key \
+  -e VITE_SUPABASE_URL=your_url \
+  -e VITE_SUPABASE_ANON_KEY=your_key \
+  ai-agent-v4
+```
+
+### Docker Compose
+
+```bash
+# Создайте файл .env с вашими ключами
+cp .env.example .env
+
+# Запуск
+docker-compose up -d
+```
+
+## Деплой с Dokploy
+
+### Настройка
+
+1. Подключите ваш репозиторий к Dokploy
+2. В настройках проекта добавьте переменные окружения:
+   - `VITE_OPENROUTER_API_KEY` - ключ OpenRouter API
+   - `VITE_SUPABASE_URL` - URL Supabase проекта
+   - `VITE_SUPABASE_ANON_KEY` - anon ключ Supabase
+   - `VITE_LLM_MODEL` - модель LLM (по умолчанию: google/gemini-2.0-flash-exp)
+
+3. Dokploy автоматически определит `dokploy.yml` и запустит деплой
+
+### Конфигурация Dokploy
+
+Файл `dokploy.yml` содержит:
+- Конфигурацию Docker сборки
+- Порт приложения (3000)
+- Health check для мониторинга
+- Политику перезапуска
+
 ## Скрипты
 
 ```bash
@@ -143,3 +201,7 @@ npm run build    # Сборка для продакшена
 npm run preview  # Предпросмотр сборки
 npm run lint     # Проверка типов TypeScript
 ```
+
+## Лицензия
+
+MIT

@@ -1,0 +1,29 @@
+version: '3.8'
+
+services:
+  # Frontend application (React + Vite)
+  ai-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # Build arguments - these will be embedded in the built app
+        VITE_OPENROUTER_API_KEY: ${VITE_OPENROUTER_API_KEY}
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL}
+        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY}
+        VITE_LLM_MODEL: ${VITE_LLM_MODEL:-google/gemini-2.0-flash-exp}
+    ports:
+      - "3000:80"
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.ai-agent.rule=Host(`${DOMAIN:-localhost}`)"
+      - "traefik.http.routers.ai-agent.entrypoints=websecure"
+      - "traefik.http.routers.ai-agent.tls.certresolver=letsencrypt"
+      - "traefik.http.services.ai-agent.loadbalancer.server.port=80"
+
+networks:
+  default:
+    name: ai-agent-network

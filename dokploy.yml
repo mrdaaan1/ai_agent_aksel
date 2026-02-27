@@ -1,0 +1,58 @@
+name: ai-agent-v4
+id: ai-agent-v4
+
+# Deployment configuration for Dokploy
+services:
+  # Main frontend application
+  ai-agent:
+    # Docker image configuration
+    build:
+      # Build context (current directory)
+      context: ./
+      # Dockerfile path
+      dockerfile: Dockerfile
+      # Build arguments for environment variables
+      args:
+        VITE_OPENROUTER_API_KEY: ${VITE_OPENROUTER_API_KEY}
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL}
+        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY}
+        VITE_LLM_MODEL: ${VITE_LLM_MODEL:-google/gemini-2.0-flash-exp}
+
+    # Port configuration
+    ports:
+      - container: 80
+        host: 3000
+
+    # Health check
+    healthcheck:
+      enabled: true
+      command: wget --no-verbose --tries=1 --spider http://localhost/health || exit 1
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+    # Restart policy
+    restart_policy: unless-stopped
+
+    # Resource limits (optional)
+    # deploy:
+    #   resources:
+    #     limits:
+    #       cpus: '0.5'
+    #       memory: 512M
+    #     reservations:
+    #       cpus: '0.25'
+    #       memory: 256M
+
+# Environment variables (loaded from Dokploy dashboard)
+# These should be configured in Dokploy's environment variables section
+env:
+  - key: VITE_OPENROUTER_API_KEY
+    value: ${VITE_OPENROUTER_API_KEY}
+  - key: VITE_SUPABASE_URL
+    value: ${VITE_SUPABASE_URL}
+  - key: VITE_SUPABASE_ANON_KEY
+    value: ${VITE_SUPABASE_ANON_KEY}
+  - key: VITE_LLM_MODEL
+    value: ${VITE_LLM_MODEL}
