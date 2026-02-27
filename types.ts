@@ -135,6 +135,9 @@ export interface LLMModel {
   provider: string;
   is_active: boolean;
   sort_order: number;
+  is_free?: boolean;
+  context_length?: number;
+  created?: number;
 }
 
 export interface Artifact {

@@ -271,6 +271,34 @@ export const loadAppState = async (userId: string): Promise<AppState | null> => 
   }
 };
 
+// Удаление состояния приложения из БД (сброс прогресса)
+export const deleteAppState = async (userId: string): Promise<boolean> => {
+  try {
+    const { error } = await supabase
+      .from('app_states')
+      .delete()
+      .eq('user_id', userId);
+    return !error;
+  } catch (err) {
+    console.error('Error deleting app state:', err);
+    return false;
+  }
+};
+
+// Удаление всех артефактов пользователя (сброс прогресса)
+export const deleteAllArtifacts = async (userId: string): Promise<boolean> => {
+  try {
+    const { error } = await supabase
+      .from('artifacts')
+      .delete()
+      .eq('user_id', userId);
+    return !error;
+  } catch (err) {
+    console.error('Error deleting artifacts:', err);
+    return false;
+  }
+};
+
 // ==================== МОДЕЛИ LLM ====================
 
 // Получение списка доступных моделей

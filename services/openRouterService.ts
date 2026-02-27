@@ -6,24 +6,81 @@ const INITIAL_RETRY_DELAY = 1000;
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-// Получение API ключа и модели из env
+// Получение API ключа из env
 const getConfig = () => ({
   apiKey: import.meta.env.VITE_OPENROUTER_API_KEY || '',
-  model: import.meta.env.VITE_LLM_MODEL || 'google/gemini-2.0-flash-exp',
   baseUrl: 'https://openrouter.ai/api/v1'
 });
 
-// Доступные модели для выбора
+// Fallback список моделей (если API недоступен)
 export const AVAILABLE_MODELS = [
-  { id: 'google/gemini-2.5-flash', name: 'Gemini 2.5 Flash', provider: 'Google' },
-  { id: 'google/gemini-2.5-pro-preview', name: 'Gemini 2.5 Pro', provider: 'Google' },
-  { id: 'openai/gpt-4o', name: 'GPT-4o', provider: 'OpenAI' },
-  { id: 'openai/gpt-4o-mini', name: 'GPT-4o Mini', provider: 'OpenAI' },
-  { id: 'anthropic/claude-3.5-sonnet', name: 'Claude 3.5 Sonnet', provider: 'Anthropic' },
-  { id: 'anthropic/claude-3-haiku', name: 'Claude 3 Haiku', provider: 'Anthropic' },
-  { id: 'meta-llama/llama-3.1-70b-instruct', name: 'Llama 3.1 70B', provider: 'Meta' },
-  { id: 'deepseek/deepseek-chat', name: 'DeepSeek Chat', provider: 'DeepSeek' },
+  { id: 'qwen/qwen3-235b-a22b-2507', name: 'Qwen3 235B', provider: 'Qwen', is_active: true, sort_order: 0 },
+  { id: 'google/gemini-2.5-flash', name: 'Gemini 2.5 Flash', provider: 'Google', is_active: true, sort_order: 1 },
+  { id: 'google/gemini-2.5-pro-preview', name: 'Gemini 2.5 Pro', provider: 'Google', is_active: true, sort_order: 2 },
+  { id: 'openai/gpt-4o', name: 'GPT-4o', provider: 'OpenAI', is_active: true, sort_order: 3 },
+  { id: 'openai/gpt-4o-mini', name: 'GPT-4o Mini', provider: 'OpenAI', is_active: true, sort_order: 4 },
+  { id: 'anthropic/claude-sonnet-4-5', name: 'Claude Sonnet 4.5', provider: 'Anthropic', is_active: true, sort_order: 5 },
+  { id: 'meta-llama/llama-3.1-70b-instruct', name: 'Llama 3.1 70B', provider: 'Meta', is_active: true, sort_order: 6 },
+  { id: 'deepseek/deepseek-chat', name: 'DeepSeek Chat', provider: 'DeepSeek', is_active: true, sort_order: 7 },
 ];
+
+// Загрузка списка моделей напрямую с OpenRouter API
+export const fetchModelsFromOpenRouter = async (): Promise<import('../types').LLMModel[]> => {
+  const config = getConfig();
+  if (!config.apiKey) return AVAILABLE_MODELS;
+
+  try {
+    const response = await fetch(`${config.baseUrl}/models`, {
+      headers: {
+        'Authorization': `Bearer ${config.apiKey}`,
+      }
+    });
+
+    if (!response.ok) return AVAILABLE_MODELS;
+
+    const data = await response.json();
+
+    const mapped = (data.data || []).map((m: any) => {
+      const providerSlug = m.id.split('/')[0] || 'Unknown';
+      const providerName = providerSlug.charAt(0).toUpperCase() + providerSlug.slice(1);
+
+      // Бесплатная модель: prompt и completion цены равны "0" или "0.0"
+      const promptPrice = parseFloat(m.pricing?.prompt || '1');
+      const completionPrice = parseFloat(m.pricing?.completion || '1');
+      const is_free = promptPrice === 0 && completionPrice === 0;
+
+      return {
+        id: m.id as string,
+        name: (m.name || m.id) as string,
+        provider: providerName,
+        is_active: true,
+        sort_order: 0,
+        is_free,
+        context_length: (m.context_length as number) || 0,
+        created: (m.created as number) || 0,
+      };
+    });
+
+    // Модели с известными проблемами (rate-limit upstream) — исключаем
+    const BLOCKED_MODELS = ['qwen/qwen3-next-80b-a3b-instruct:free'];
+
+    // Бесплатные: сортировка по context_length DESC
+    const free = mapped
+      .filter((m: import('../types').LLMModel) => m.is_free && !BLOCKED_MODELS.includes(m.id))
+      .sort((a: import('../types').LLMModel, b: import('../types').LLMModel) => (b.context_length || 0) - (a.context_length || 0));
+
+    // Платные: сортировка по created DESC (новые/популярные сначала)
+    const paid = mapped
+      .filter((m: import('../types').LLMModel) => !m.is_free)
+      .sort((a: import('../types').LLMModel, b: import('../types').LLMModel) => (b.created || 0) - (a.created || 0));
+
+    const sorted = [...free, ...paid].map((m, index) => ({ ...m, sort_order: index }));
+
+    return sorted.length > 0 ? sorted : AVAILABLE_MODELS;
+  } catch {
+    return AVAILABLE_MODELS;
+  }
+};
 
 const getSystemInstruction = (
   task: Task,
@@ -368,7 +425,7 @@ export const getAIResponse = async (
   customModel?: string // Позволяет переопределить модель для конкретного запроса
 ): Promise<string> => {
   const config = getConfig();
-  const model = customModel || config.model;
+  const model = customModel || '';
 
   let systemInstruction = getSystemInstruction(currentTask, mode, quizResults, projectSoFar, chatHistory, promptType, theoryHistory);
   let initialUserMessageContent = '';

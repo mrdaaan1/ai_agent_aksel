@@ -12,7 +12,7 @@ import AuthPage from './components/AuthPage';
 
 import { STARTUP_TASKS } from './constants';
 import { AppState, ChatMessage, AIMode, QuizResults, EvaluationResult, AppFile, AuthState, LLMModel } from './types';
-import { getAIResponse, AVAILABLE_MODELS } from './services/openRouterService';
+import { getAIResponse, AVAILABLE_MODELS, fetchModelsFromOpenRouter } from './services/openRouterService';
 import {
   getCurrentSession,
   onAuthStateChange,
@@ -21,8 +21,8 @@ import {
   saveArtifact,
   saveAppState,
   loadAppState,
-  checkSupabaseConnection,
-  getAvailableModels,
+  deleteAppState,
+  deleteAllArtifacts,
   updateUserSelectedModel
 } from './services/supabaseService';
 
@@ -43,9 +43,9 @@ const App: React.FC = () => {
     user: null,
     isLoading: true
   });
-  const [supabaseConnected, setSupabaseConnected] = useState<boolean | null>(null);
   const [availableModels, setAvailableModels] = useState<LLMModel[]>([]);
-  const [selectedModel, setSelectedModel] = useState<string>(import.meta.env.VITE_LLM_MODEL || 'google/gemini-2.0-flash-exp');
+  const [selectedModel, setSelectedModel] = useState<string>('');
+  const [isStateInitialized, setIsStateInitialized] = useState(false);
 
   const initialAppState: AppState = {
     isPersonalized: false,
@@ -63,41 +63,18 @@ const App: React.FC = () => {
     isAutoGeneratingPrototype: false
   };
 
-  const [state, setState] = useState<AppState>(() => {
-    const savedState = localStorage.getItem('sberStartupAcceleratorState');
-    if (savedState) {
-      try {
-        const parsed = JSON.parse(savedState);
-        return {
-          ...initialAppState,
-          ...parsed,
-          chatHistories: parsed.chatHistories || initialAppState.chatHistories,
-          isAutoGeneratingPrototype: false
-        };
-      } catch (e) {
-        console.error("Failed to parse saved state", e);
-        return initialAppState;
-      }
-    }
-    return initialAppState;
-  });
+  const [state, setState] = useState<AppState>(initialAppState);
 
-  // Проверка подключения к Supabase и сессии при загрузке
+  // Инициализация: загрузка моделей и проверка сессии
   useEffect(() => {
     const initAuth = async () => {
-      // Проверяем подключение к Supabase
-      const isConnected = await checkSupabaseConnection();
-      setSupabaseConnected(isConnected);
+      // Загружаем список доступных моделей с OpenRouter API
+      const models = await fetchModelsFromOpenRouter();
+      const resolvedModels = models.length > 0 ? models : AVAILABLE_MODELS;
+      setAvailableModels(resolvedModels);
 
-      if (!isConnected) {
-        // Если Supabase не настроен, работаем в офлайн режиме
-        setAuthState({ isAuthenticated: false, user: null, isLoading: false });
-        return;
-      }
-
-      // Загружаем список доступных моделей
-      const models = await getAvailableModels();
-      setAvailableModels(models.length > 0 ? models : AVAILABLE_MODELS);
+      // Дефолт — первая модель в отсортированном списке (первая бесплатная)
+      const defaultModel = resolvedModels[0]?.id || '';
 
       // Проверяем текущую сессию
       const { user, session } = await getCurrentSession();
@@ -109,9 +86,15 @@ const App: React.FC = () => {
           isLoading: false
         });
 
-        // Загружаем выбранную модель пользователя
-        if (profile?.selected_model) {
+        // Применяем сохранённую модель только если она есть в актуальном списке
+        if (profile?.selected_model && resolvedModels.some(m => m.id === profile.selected_model)) {
           setSelectedModel(profile.selected_model);
+        } else {
+          // Нет сохранённой или устарела — берём первую из списка
+          setSelectedModel(defaultModel);
+          if (profile?.selected_model && defaultModel) {
+            await updateUserSelectedModel(user.id, defaultModel);
+          }
         }
 
         // Загружаем состояние из БД
@@ -123,14 +106,18 @@ const App: React.FC = () => {
             isAutoGeneratingPrototype: false
           }));
         }
+        setIsStateInitialized(true);
       } else {
+        // Нет сессии — выбираем первую модель из списка
+        setSelectedModel(defaultModel);
         setAuthState({ isAuthenticated: false, user: null, isLoading: false });
+        setIsStateInitialized(true);
       }
     };
 
     initAuth();
 
-    // Подписка на изменения авторизации
+    // Подписка на изменения авторизации (только обновляем authState, модель уже задана в initAuth)
     const { data: { subscription } } = onAuthStateChange(async (user) => {
       if (user) {
         const profile = await getUserProfile(user.id);
@@ -139,9 +126,6 @@ const App: React.FC = () => {
           user: profile || { id: user.id, name: user.email?.split('@')[0] || 'User', email: user.email || '', created_at: new Date().toISOString() },
           isLoading: false
         });
-        if (profile?.selected_model) {
-          setSelectedModel(profile.selected_model);
-        }
       } else {
         setAuthState({ isAuthenticated: false, user: null, isLoading: false });
       }
@@ -155,8 +139,8 @@ const App: React.FC = () => {
   // Обработчик выхода
   const handleSignOut = async () => {
     await signOut();
-    localStorage.removeItem('sberStartupAcceleratorState');
     setState(initialAppState);
+    setIsStateInitialized(false);
     setAuthState({ isAuthenticated: false, user: null, isLoading: false });
   };
 
@@ -171,9 +155,16 @@ const App: React.FC = () => {
         isLoading: false
       });
 
-      if (profile?.selected_model) {
-        setSelectedModel(profile.selected_model);
-      }
+      // Применяем сохранённую модель только если она есть в актуальном списке
+      setAvailableModels(prev => {
+        const firstModel = prev[0]?.id || '';
+        if (profile?.selected_model && prev.some(m => m.id === profile.selected_model)) {
+          setSelectedModel(profile.selected_model!);
+        } else {
+          setSelectedModel(firstModel);
+        }
+        return prev;
+      });
 
       // Загружаем состояние из БД
       const savedState = await loadAppState(user.id);
@@ -184,6 +175,7 @@ const App: React.FC = () => {
           isAutoGeneratingPrototype: false
         }));
       }
+      setIsStateInitialized(true);
     }
   };
 
@@ -214,15 +206,12 @@ const App: React.FC = () => {
     setIsSidebarCollapsed(prev => !prev);
   }, []);
 
-  // Сохранение состояния в localStorage и Supabase
+  // Сохранение состояния в Supabase (только после инициализации, чтобы не перезаписать загруженный state)
   useEffect(() => {
-    localStorage.setItem('sberStartupAcceleratorState', JSON.stringify(state));
-
-    // Если пользователь авторизован, сохраняем также в Supabase
-    if (authState.isAuthenticated && authState.user) {
+    if (isStateInitialized && authState.isAuthenticated && authState.user) {
       saveAppState(authState.user.id, state);
     }
-  }, [state, authState.isAuthenticated, authState.user]);
+  }, [state, authState.isAuthenticated, authState.user, isStateInitialized]);
 
   useEffect(() => {
     if (!state.isPersonalized) return;
@@ -643,9 +632,14 @@ const App: React.FC = () => {
     }
   };
 
-  const handleResetApp = () => {
-    localStorage.removeItem('sberStartupAcceleratorState');
-    window.location.reload();
+  const handleResetApp = async () => {
+    if (authState.isAuthenticated && authState.user) {
+      await Promise.all([
+        deleteAppState(authState.user.id),
+        deleteAllArtifacts(authState.user.id),
+      ]);
+    }
+    setState(initialAppState);
   };
 
   const overallProgress = (state.completedSteps.length / STARTUP_TASKS.filter(t => t.category !== 'additional').length) * 100;
@@ -666,8 +660,8 @@ const App: React.FC = () => {
     );
   }
 
-  // Показываем страницу авторизации, если Supabase настроен и пользователь не авторизован
-  if (supabaseConnected && !authState.isAuthenticated) {
+  // Показываем страницу авторизации если пользователь не авторизован
+  if (!authState.isAuthenticated) {
     return <AuthPage onAuthSuccess={handleAuthSuccess} />;
   }
 
