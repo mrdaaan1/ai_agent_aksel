@@ -427,6 +427,13 @@ export const getAIResponse = async (
   const config = getConfig();
   const model = customModel || '';
 
+  if (!config.apiKey) {
+    if (mode === 'analyze-mvp-type') {
+      return JSON.stringify({ recommendation: "Ошибка конфигурации: VITE_OPENROUTER_API_KEY не задан.", options: [] });
+    }
+    return "Ошибка конфигурации: VITE_OPENROUTER_API_KEY не задан. Проверь переменные окружения на хостинге.";
+  }
+
   let systemInstruction = getSystemInstruction(currentTask, mode, quizResults, projectSoFar, chatHistory, promptType, theoryHistory);
   let initialUserMessageContent = '';
 
@@ -541,13 +548,14 @@ export const getAIResponse = async (
         continue;
       }
 
+      const errMsg = error?.message || String(error);
       if (mode === 'analyze-mvp-type') {
         return JSON.stringify({
-          recommendation: "Произошла ошибка при связи с Максом. Пожалуйста, попробуй позже.",
+          recommendation: `Произошла ошибка при связи с Максом. Попробуй позже. (${errMsg})`,
           options: []
         });
       }
-      return "Произошла ошибка при связи с Максом. Пожалуйста, попробуй позже.";
+      return `Произошла ошибка при связи с Максом. Попробуй позже.\n\`${errMsg}\``;
     }
   }
 
